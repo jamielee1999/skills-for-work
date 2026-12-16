@@ -56,7 +56,7 @@ description: 蒐集使用者在指定期間的 GitHub 貢獻（整個組織）�
 4. 首次可傳空的 `links`。將下列 JSON 由 stdin 傳給本 skill 目錄的 [jira_rows.py](jira_rows.py)。腳本只查詢資料。它會補查 PR 標題、分支提及的完整票號和本週已入帳 Jira ID，取得候選票跨週工時與異動歷程。補查已知的追蹤票時可在 links 中帶入已核實的關聯。
 
 ```sh
-printf '%s\n' '{"rows":[],"history":{},"prs":[],"links":{},"log_ids":{}}' | python3 jira_rows.py 2026-12-07 2026-12-13
+printf '%s\n' '{"rows":[],"history":{},"prs":[],"links":{},"log_ids":{}}' | python3 -B jira_rows.py 2026-12-07 2026-12-13
 ```
 
 5. 按 [rules.md](rules.md) 核對 Jira 開發面板及 GitHub 明細。核對歷史 PR 時也要查網址與分支。Jira 顯示有 PR 但清單缺漏時，列出尚未比對的 PR，含沒有票號的 PR。正文、commit 及相似標題只提供線索。若無法取得明細或部分工時涵蓋範圍不明，正式執行時請使用者確認。唯讀預覽只列出待確認項目。
