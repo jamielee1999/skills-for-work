@@ -34,7 +34,7 @@ description: 蒐集使用者在指定期間的 GitHub 貢獻（整個組織）�
 4. **歸類配點**：各來源的類別與點數依 `rules.md` 判定。啟用 Jira 時，先依「Jira（選用）」核對工作範圍與來源優先順序，避免重複計點。符合條件的行事曆事件一律保留，新增時設 `取消=false`，由成員自行勾選排除。
 5. **去重寫入**：先 `gws sheets spreadsheets values get` 讀該週分頁 `H:H` 的 key（隱藏欄也讀得到），只 append 新列（`key` = `source:連結或事件id`）。去重以 `(member, key)` 為準：同一場會議的事件 id 在所有受邀者的行事曆相同，只比對 key 可能漏掉使用者的紀錄，所以同時讀 `B:B` 與 `H:H`。既有列不覆蓋。Jira 的新增、差異和來源消失另依下方「Jira 寫入與回報」處理，再一起排序。
 6. **取消**：成員勾選 `取消` 的列視為不計點；重跑時不要改動該欄。若來源消失、切換或工時跨週移動，須先取得使用者明確同意，才可勾選要取消的列。`Summary` 分頁已自動排除已取消的列（各週 × 類別、各成員累計），不用另外算。
-7. **排序**：寫入後依 `date` 欄（A）升冪排序該分頁：`sortRange`，範圍 A2:I1000，`dimensionIndex=0`。date 欄文字以 `YYYY-MM-DD` 開頭，文字排序即日期排序。勾選框會跟著列移動，剛 append 的列排序後仍沒有勾選框，所以排序後要對 `I2:I<最後資料列>` 重新套一次 BOOLEAN 勾選框（含他人的列，用 `tab_requests.py --checkbox-only` 產生）。分頁若有 basicFilter（例如成員隱藏別人的列），排序不會套到全部列，勾選框也會略過被篩選隱藏的列：先 `get` 記下 `basicFilter`，同一次 batchUpdate 依序 `clearBasicFilter`、`sortRange`、套勾選框、`setBasicFilter`（還原原條件）。API 略過隱藏列時不會報錯，套完要讀回 `I2:I<最後資料列>` 的 `dataValidation`，確認每列都有勾選框。
+7. **排序**：寫入後依 `date` 欄（A）升冪排序該分頁：`sortRange`，範圍 A2:I1000，`dimensionIndex=0`。date 欄文字以 `YYYY-MM-DD` 開頭，文字排序即日期排序。勾選框會跟著列移動，剛 append 的列排序後仍沒有勾選框，所以排序後要對 `I2:I<最後資料列>` 重新套一次 BOOLEAN 勾選框（含他人的列，用 `tab_requests.py --checkbox-only` 產生）。分頁若有 basicFilter（例如成員隱藏別人的列），排序不會套到全部列，勾選框也會略過被篩選隱藏的列：先 `get` 記下 `basicFilter`，同一次 batchUpdate 依序 `clearBasicFilter`、`sortRange`、套勾選框、`setBasicFilter`（還原原條件；範圍列尾小於最後資料列時延伸到最後資料列，否則排序後落在範圍外的列不受篩選）。API 略過隱藏列時不會報錯，套完要讀回 `I2:I<最後資料列>` 的 `dataValidation` 與 `basicFilter`，確認每列都有勾選框，篩選範圍也涵蓋到最後資料列。
 8. **核對 Summary**：寫入與排序後，用 `gws sheets spreadsheets values get` 讀 `Summary!A:H`（`2>/dev/null`），在「工時點數彙整」表找 A 欄等於該週完整分頁名稱的那一列（其他表也會出現同名分頁，但只有這一列的 `H` 有值）。找不到就先補貼分頁名稱，再重讀。把該列 `H`（總計）與本次計算的全體成員當週有效點數（排除 `取消=true` 的列）比對；不一樣就在回報最前面標明「Summary 與分頁不一致」及兩個數字，不得自行修改公式。
 9. **回報**：Jira 依下方回報。其他來源另外列出「key 已存在，但內容與本次計算結果不同」的列（例如成員改過點數、勾了取消、改過標題），只報告、不覆蓋；去重只看 `key`，不看 title。寫入／略過筆數、各類別有效點數（排除已取消）、被略過的事件（全天、declined、cancelled）。
 
@@ -56,7 +56,7 @@ description: 蒐集使用者在指定期間的 GitHub 貢獻（整個組織）�
 4. 首次可傳空的 `links`。將下列 JSON 由 stdin 傳給本 skill 目錄的 [jira_rows.py](jira_rows.py)。腳本只查詢資料。它會補查 PR 標題、分支提及的完整票號和本週已入帳 Jira ID，取得候選票跨週工時與異動歷程。補查已知的追蹤票時可在 links 中帶入已核實的關聯。
 
 ```sh
-printf '%s\n' '{"rows":[],"history":{},"prs":[],"links":{},"log_ids":{}}' | python3 jira_rows.py 2026-12-07 2026-12-13
+printf '%s\n' '{"rows":[],"history":{},"prs":[],"links":{},"log_ids":{}}' | python3 -B jira_rows.py 2026-12-07 2026-12-13
 ```
 
 5. 按 [rules.md](rules.md) 核對 Jira 開發面板及 GitHub 明細。核對歷史 PR 時也要查網址與分支。Jira 顯示有 PR 但清單缺漏時，列出尚未比對的 PR，含沒有票號的 PR。正文、commit 及相似標題只提供線索。若無法取得明細或部分工時涵蓋範圍不明，正式執行時請使用者確認。唯讀預覽只列出待確認項目。
