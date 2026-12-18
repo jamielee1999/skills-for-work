@@ -32,10 +32,10 @@ description: 蒐集使用者在指定期間的 GitHub 貢獻（整個組織）�
 2. **Jira（選用）**。使用 `twg` 的目前登入身分與預設站台。找不到 `twg` 時跳過此步驟。已安裝時依下方「Jira 試算」執行。腳本先以 `twg whoami` 確認目前登入的帳號。未登入時跳過 Jira。不可自行啟動登入或要求 API token。
 3. **行事曆**：`gws calendar events list --params '{"calendarId":"primary","timeMin":"2026-11-30T00:00:00+08:00","timeMax":"2026-12-07T00:00:00+08:00","singleEvents":true,"orderBy":"startTime"}'`，依 `rules.md`「會議納入條件」篩選事件。會議列：key = `calendar:<事件 id>`（用 `singleEvents=true` 回傳的 `id`，重複事件即 instance id，不是 `recurringEventId`）、link = 事件的 `htmlLink`。
 4. **歸類配點**：各來源的類別與點數依 `rules.md` 判定。啟用 Jira 時，先依「Jira（選用）」核對工作範圍與來源優先順序，避免重複計點。符合條件的行事曆事件一律保留，新增時設 `取消=false`，由成員自行勾選排除。
-5. **去重寫入**：先 `gws sheets spreadsheets values get` 讀該週分頁 `H:H` 的 key（隱藏欄也讀得到），只 append 新列（`key` = `source:連結或事件id`）。去重以 `(member, key)` 為準：同一場會議的事件 id 在所有受邀者的行事曆相同，只比對 key 可能漏掉使用者的紀錄，所以同時讀 `B:B` 與 `H:H`。既有列不覆蓋。Jira 的新增、差異和來源消失另依下方「Jira 寫入與回報」處理，再一起排序。
+5. **去重寫入**：先 `gws sheets spreadsheets values get` 讀該週分頁 `H:H` 的 key（隱藏欄也讀得到），只 append 新列（`key` = `source:連結或事件id`）。去重以 `(member, key)` 為準：同一場會議的事件 id 在所有受邀者的行事曆相同，只比對 key 可能漏掉使用者的紀錄，所以同時讀 `B:B` 與 `H:H`。既有列不覆蓋。Jira 的新增、差異和來源消失另依下方「Jira 寫入與回報」處理。
 6. **取消**：成員勾選 `取消` 的列視為不計點；重跑時不要改動該欄。若來源消失、切換或工時跨週移動，須先取得使用者明確同意，才可勾選要取消的列。`Summary` 分頁已自動排除已取消的列（各週 × 類別、各成員累計），不用另外算。
-7. **排序**：寫入後依 `date` 欄（A）升冪排序該分頁：`sortRange`，範圍 A2:I1000，`dimensionIndex=0`。date 欄文字以 `YYYY-MM-DD` 開頭，文字排序即日期排序。勾選框會跟著列移動，剛 append 的列排序後仍沒有勾選框，所以排序後要對 `I2:I<最後資料列>` 重新套一次 BOOLEAN 勾選框（含他人的列，用 `tab_requests.py --checkbox-only` 產生）。分頁若有 basicFilter（例如成員隱藏別人的列），排序不會套到全部列，勾選框也會略過被篩選隱藏的列：先 `get` 記下 `basicFilter`，同一次 batchUpdate 依序 `clearBasicFilter`、`sortRange`、套勾選框、`setBasicFilter`（還原原條件；範圍列尾小於最後資料列時延伸到最後資料列，否則排序後落在範圍外的列不受篩選）。API 略過隱藏列時不會報錯，套完要讀回 `I2:I<最後資料列>` 的 `dataValidation` 與 `basicFilter`，確認每列都有勾選框，篩選範圍也涵蓋到最後資料列。
-8. **核對 Summary**：寫入與排序後，用 `gws sheets spreadsheets values get` 讀 `Summary!A:H`（`2>/dev/null`），在「工時點數彙整」表找 A 欄等於該週完整分頁名稱的那一列（其他表也會出現同名分頁，但只有這一列的 `H` 有值）。找不到就先補貼分頁名稱，再重讀。把該列 `H`（總計）與本次計算的全體成員當週有效點數（排除 `取消=true` 的列）比對；不一樣就在回報最前面標明「Summary 與分頁不一致」及兩個數字，不得自行修改公式。
+7. **不整頁排序，寫入後讀回驗證**：整個分頁由全隊共用，多人可能同時寫入；整頁 `sortRange`、`clearBasicFilter`／`setBasicFilter` 是「讀取後再改整頁」的多步驟操作，會在中間蓋掉別人剛寫入的列（W51 曾有 4 列消失）。所以預設不排序，列依 append 順序即可，也不要動 `basicFilter`。使用者明確要求排序時，才先重讀整頁並記下列數，排序後再讀回確認列數與所有 `(member, key)` 都沒少。append 後用 `tab_requests.py --checkbox-only <最後資料列>` 套勾選框（只改驗證規則，不動資料）。接著讀回該週分頁 `B:B`、`H:H`，確認本次寫入的 key 都在；少了就只補寫缺的列一次，仍缺則停止並回報，不要反覆重試或覆蓋他人的列。
+8. **核對 Summary**：寫入與讀回驗證後，用 `gws sheets spreadsheets values get` 讀 `Summary!A:H`（`2>/dev/null`），在「工時點數彙整」表找 A 欄等於該週完整分頁名稱的那一列（其他表也會出現同名分頁，但只有這一列的 `H` 有值）。找不到就先補貼分頁名稱，再重讀。把該列 `H`（總計）與本次計算的全體成員當週有效點數（排除 `取消=true` 的列）比對；不一樣就在回報最前面標明「Summary 與分頁不一致」及兩個數字，不得自行修改公式。
 9. **回報**：Jira 依下方回報。其他來源另外列出「key 已存在，但內容與本次計算結果不同」的列（例如成員改過點數、勾了取消、改過標題），只報告、不覆蓋；去重只看 `key`，不看 title。寫入／略過筆數、各類別有效點數（排除已取消）、被略過的事件（全天、declined、cancelled）。
 
 ## 回報時先列出需要使用者決定的項目
@@ -75,7 +75,7 @@ printf '%s\n' '{"rows":[],"history":{},"prs":[],"links":{},"log_ids":{}}' | pyth
 
 ## Jira 寫入與回報
 
-1. `add` 是可新增的完整 A:I 列。寫入前重讀受影響週別、成員、key、點數、來源、連結、日期、取消與工時 ID。重新取得來源證據並比對。資料變動時重算並重新確認。沿用 RAW、勾選框、排序與 Summary 檢查。未完成新成員加入流程前不得寫入。整批無變動時不寫入、不排序。
+1. `add` 是可新增的完整 A:I 列。寫入前重讀受影響週別、成員、key、點數、來源、連結、日期、取消與工時 ID。重新取得來源證據並比對。資料變動時重算並重新確認。沿用 RAW、勾選框、讀回驗證與 Summary 檢查。未完成新成員加入流程前不得寫入。整批無變動時不寫入、不排序。
 2. `differences` 列出週別、原值、重算值、差額與依據。若原值為空白或非數字，差額顯示「無法計算」。使用者可全部採用、逐筆採用、指定點數或保留原值。未回覆的項目維持原值。`missing` 列出查詢完整一週後仍找不到使用者工時紀錄的項目。另行詢問是否勾選「取消」。不得自動填 0 或刪列。
 3. 更新同一來源的點數前，先取得使用者確認。依 `(member, key)` 重新查找，確認只有一筆相符的紀錄。已取消就略過。點數只用 `values update` 以 RAW 更新 E 欄。明確同意取消才把 I 改成布林 true。工時新增時將 `log_ids` 對應的 ID 陣列存入 H 欄備註。若既有工時的 ID 有變動，先列出新舊 ID，經使用者確認後再更新備註。使用 `batchUpdate` 的 `updateCells` 時，只指定 `note`，保留原有其他備註和 H 欄值。寫完立即讀回核對，若不符立即停止並回報。
 4. `switches` 逐筆列出 previous 的週別、來源、連結、key 和點數，以及 replacement、總額與差額。即使等額也要確認。部分重疊先釐清範圍。完全重疊時，先請使用者明確同意取消舊列並新增替代列。取得同意後，在同一次 `spreadsheets batchUpdate` 中勾選舊列的 I 欄，保留原 key，並以 `appendCells` 新增替代列。原 GitHub E 欄不變。若已有替代列、重複 key、舊列已取消或無法一次完成，停止並重新核對。
